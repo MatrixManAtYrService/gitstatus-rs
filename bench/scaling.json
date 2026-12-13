@@ -1,0 +1,50 @@
+[
+ {
+  "files": 1000,
+  "orig_first": 5.5,
+  "orig_hot": 1.1,
+  "rust_first": 6.6,
+  "rust_hot": 1.2,
+  "git_status": 6.3
+ },
+ {
+  "files": 3000,
+  "orig_first": 8.1,
+  "orig_hot": 2.8,
+  "rust_first": 5.0,
+  "rust_hot": 1.8,
+  "git_status": 8.9
+ },
+ {
+  "files": 10000,
+  "orig_first": 15.9,
+  "orig_hot": 8.9,
+  "rust_first": 12.8,
+  "rust_hot": 6.4,
+  "git_status": 21.9
+ },
+ {
+  "files": 30000,
+  "orig_first": 36.6,
+  "orig_hot": 27.2,
+  "rust_first": 36.3,
+  "rust_hot": 18.3,
+  "git_status": 58.5
+ },
+ {
+  "files": 100000,
+  "orig_first": 111.1,
+  "orig_hot": 89.2,
+  "rust_first": 115.1,
+  "rust_hot": 62.0,
+  "git_status": 189.0
+ },
+ {
+  "files": 200000,
+  "orig_first": 225.8,
+  "orig_hot": 184.1,
+  "rust_first": 242.5,
+  "rust_hot": 129.8,
+  "git_status": 382.4
+ }
+]

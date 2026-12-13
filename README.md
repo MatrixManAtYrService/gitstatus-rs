@@ -1,0 +1,233 @@
+# gitstatus-rs
+
+A Rust rewrite of `gitstatusd`, the daemon that makes the git segment of
+[Powerlevel10k](https://github.com/romkatv/powerlevel10k) and other
+[gitstatus](https://github.com/romkatv/gitstatus)-based prompts fast. It is built on
+[gitoxide](https://github.com/GitoxideLabs/gitoxide) instead of a patched libgit2.
+
+**Why it exists:** the original cannot open repositories that use SHA-256 object hashes
+(`git init --object-format=sha256`) and shows no git status in them. This one can.
+
+**What it is:** a drop-in replacement for the daemon binary only. It speaks the same
+stdin/stdout protocol and takes the same flags as gitstatusd v1.5.5, so Powerlevel10k and the
+upstream zsh and bash bindings drive it unchanged. You keep your prompt configuration and
+point it at a different executable.
+
+**How fast:** on a warm request it is faster than the original from a few thousand files up,
+and about three times as fast as `git status`. Details and caveats are under
+[Performance](#performance).
+
+![Milliseconds per status request against repository size, for git status, the original gitstatusd and this port](bench/scaling.svg)
+
+## Relationship to the original
+
+gitstatus was written by Roman Perepelitsa, who has put it in maintenance mode: no new features,
+most bugs unfixed. This project is an independent port and isn't affiliated with or endorsed by
+him. It is a derived work, hence the same license (GPL-3.0-or-later), and it reuses:
+
+* the wire protocol, command line flags and `--help` text;
+* the behaviour of the original, quirks included, wherever a test could pin it down. For
+  example, push remotes are resolved the way the original's libgit2 fork does it rather than
+  the way `git` does.
+
+It does not include the shell bindings or prompt scripts. Those still come from gitstatus or
+Powerlevel10k.
+
+## Status
+
+New, and so far used by very few people. What backs it up is a test suite that compares it
+with the original field by field across 30 repository scenarios ([Tests](#tests)); the places
+where it knowingly differs are listed under
+[Differences from the original](#differences-from-the-original).
+
+* Developed and measured on macOS (Apple silicon). It should build and work on Linux, but
+  nobody has tried yet.
+* Most of the code was written by an AI assistant (Claude) working under human direction, and
+  reviewed mainly through that test suite.
+* If the prompt ever looks wrong, unset `GITSTATUS_DAEMON` to go back to the original, and
+  please open an issue saying what `git status` shows.
+
+## Quick start
+
+You need an existing setup that uses gitstatus: Powerlevel10k, or the gitstatus zsh or bash
+bindings.
+
+**1. Build the daemon.** With nix:
+
+```sh
+git clone <this repository> gitstatus-rs && cd gitstatus-rs
+nix build                 # result/bin/gitstatusd
+```
+
+Without nix you need Rust 1.95 or newer (a gitoxide requirement):
+
+```sh
+cargo build --release     # target/release/gitstatusd
+```
+
+**2. Point your shell at it.** Add this near the top of `~/.zshrc` (or `~/.bashrc`), before
+Powerlevel10k's instant prompt block and before anything that loads the theme or gitstatus:
+
+```zsh
+export GITSTATUS_DAEMON=/absolute/path/to/gitstatus-rs/result/bin/gitstatusd
+```
+
+**3. Restart the shell** (`exec zsh`) and check which daemon is running:
+
+```zsh
+ps -eo command | grep '[g]itstatusd'
+```
+
+The path printed should be the one you set. Then `cd` into a SHA-256 repository: the git
+segment of the prompt should appear.
+
+### If the git segment disappears
+
+* **Version mismatch.** The bindings start the daemon with `-G <version>` and refuse one whose
+  `--version` differs. This port reports `v1.5.5`. Check what your bindings expect:
+
+  ```zsh
+  grep gitstatus_version ~/powerlevel10k/gitstatus/build.info   # adjust the path to your install
+  ```
+
+  If it says something else, rebuild with that version baked in:
+
+  ```sh
+  GITSTATUS_VERSION=v1.5.4 cargo build --release
+  ```
+
+* **gitstatus from nixpkgs.** That package hardcodes its own daemon path in its `install`
+  script, which overrides `GITSTATUS_DAEMON`. Use bindings from an upstream checkout, or patch
+  that line out.
+
+* **Anything else.** Set `GITSTATUS_LOG_LEVEL=DEBUG` before the bindings load. They then keep the
+  daemon's log in a file under `$TMPDIR` named `gitstatus.*.daemon.log`.
+
+### Trying it without changing your prompt
+
+The daemon can be queried by hand. `gitstatusd --help` lists the fields of the response.
+
+```zsh
+echo -nE id$'\x1f'$PWD$'\x1e' | ./result/bin/gitstatusd -v FATAL | {
+  local resp
+  IFS=$'\x1f' read -rd $'\x1e' -A resp && print -lr -- "${(@qq)resp}"
+}
+```
+
+## Development
+
+```sh
+nix develop          # Rust toolchain, git, zsh, hyperfine and the original gitstatusd
+```
+
+## Tests
+
+```sh
+nix develop -c cargo test
+```
+
+`tests/compare.rs` builds repositories with plain `git` in 30 scenarios (dirty trees, conflicts,
+rebases and other in-progress operations, upstreams and push remotes, tags, stashes, submodules,
+linked worktrees, config switches, limits, cache invalidation, ...) and queries them through a long-lived daemon with
+changes between queries. Each scenario is checked two ways:
+
+* against the original gitstatusd on a SHA-1 repository, expecting identical responses;
+* this daemon on a SHA-256 repository against itself on SHA-1, expecting identical responses
+  apart from the commit hash.
+
+The original is found via `$GITSTATUSD_ORIG` or `gitstatusd` on `$PATH` (the dev shell provides
+it). Without it only the second comparison runs.
+
+## Differences from the original
+
+* **SHA-256 repositories work.**
+* Where the two disagree, this port sides with `git status`. The test suite pins four such cases:
+  * A tracked directory replaced by a file: the file counts as untracked.
+  * A staged change that turns a directory into a file or back: every file of the old
+    directory counts as deleted, as in `git diff --cached`. The original reports fewer changes.
+  * A `.gitignore` in a subdirectory that un-ignores (`!pattern`) what one further up ignores:
+    the un-ignored directory counts as untracked.
+  * An index written by `git read-tree`, which has no file timestamps: unchanged files don't
+    count as unstaged.
+* A global ignore file (`core.excludesFile`, `~/.config/git/ignore`) created or edited while the
+  daemon runs takes effect on the next request. The original only notices one that existed when
+  it opened the repository.
+* Loose tags in subdirectories (`refs/tags/foo/bar`) are found. The original only sees them once
+  they are packed.
+* The HEAD-vs-index comparison always runs to completion, so the counts of staged new and staged
+  deleted files don't depend on where a capped scan happened to stop.
+* Repositories owned by another user are opened with gitoxide's reduced trust, which ignores
+  the parts of their configuration that could run commands.
+* `--num-threads` is an upper bound. gitoxide picks the actual number and uses at most 3 on
+  macOS, where more threads don't make `lstat` faster.
+
+Push remote detection deliberately follows the original's libgit2 fork rather than git's
+`@{push}`: there is a push remote only if `branch.<name>.pushRemote` or `remote.pushDefault` is
+set, and `push.default` isn't consulted.
+
+When the scan stops early because the configured limits were reached, the number of unstaged
+deleted files depends on the order in which threads report changes. That is true of both
+implementations.
+
+## How it stays fast
+
+A request has three potentially expensive parts. Each is skipped when its inputs haven't changed.
+
+* **Staged changes** (`src/staged.rs`). The index stores the tree hash of every directory. Where
+  that hash equals HEAD's tree, the directory is skipped unread, so a clean index costs one hash
+  comparison and `git add` costs only the directories on the way to the added files. The result
+  is kept until HEAD or the index change.
+* **Untracked files** (`src/untracked.rs`). Listing every directory is the slowest part of a
+  request in a large repository. The count is reused for as long as no directory that isn't
+  ignored has a new mtime, the index is the same, and no file with ignore rules has changed,
+  which takes one `stat` per directory to check. A directory modified within the last two
+  seconds isn't trusted, so for that long after a file is created, deleted or renamed every
+  request lists the worktree. This relies on the filesystem updating directory mtimes; set
+  `core.untrackedCache=false` in a repository where it doesn't.
+* **Unstaged changes** are left to gitoxide: one `lstat` per tracked file on a few threads.
+  Timestamps are compared with nanosecond precision so that files written in the same second
+  as the index don't have to be re-hashed on every request.
+
+Debug builds check the staged scan against gitoxide's full tree/index diff on every request, so
+`cargo test` exercises that comparison in every scenario.
+
+## Performance
+
+Milliseconds per request on an M3 Pro Mac, flags as Powerlevel10k passes them
+(`-s -1 -u -1 -d -1 -c -1 -m -1 -t 22`), median of repeated requests to a warm daemon.
+
+Real repositories:
+
+| repository | files  | original | this port |
+|------------|-------:|---------:|----------:|
+| gitoxide   |  3,788 |      8.3 |       3.2 |
+| ruff       |  9,180 |     10.7 |       7.7 |
+| libgit2    | 11,951 |     45.4 |      13.3 |
+| (private)  | 24,575 |     62.3 |      84.8 |
+
+The last one has 19 modified files, and its profile shows files being read and hashed on every
+request. gitoxide re-hashes a file whenever its timestamps differ from the index, whereas the
+result could be remembered per file until its timestamps change again. That is the main known
+opportunity left.
+
+A synthetic clean repository grown from 1,000 to 200,000 files, which is the chart at the top
+(`bench/scale.py` produces the numbers, `bench/render_chart.py` the chart, and
+`bench/scaling.html` is an interactive version of it):
+
+| files   | `git status` | original | this port |
+|--------:|-------------:|---------:|----------:|
+|   1,000 |          6.3 |      1.1 |       1.2 |
+|  10,000 |         21.9 |      8.9 |       6.4 |
+| 100,000 |        189.0 |     89.2 |      62.0 |
+| 200,000 |        382.4 |    184.1 |     129.8 |
+
+The first request after the daemon starts takes 243 ms at 200,000 files, against 226 ms for the
+original. A request right after files were created or deleted lists the worktree again, which
+took about 220 ms at that size before the untracked cache existed.
+
+Not measured: Linux, cold disk caches, and repositories above 200,000 files.
+
+## License
+
+GPL-3.0-or-later, the license of the original gitstatus, which this is derived from. See
+[LICENSE](LICENSE). gitstatus is copyright 2019 Roman Perepelitsa.

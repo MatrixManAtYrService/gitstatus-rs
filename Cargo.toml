@@ -1,0 +1,27 @@
+[package]
+name = "gitstatusd"
+version = "1.5.5"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "gitstatusd rewritten in Rust on top of gitoxide"
+
+[[bin]]
+name = "gitstatusd"
+path = "src/main.rs"
+
+[dependencies]
+gix = { version = "0.91", default-features = false, features = [
+    "sha1",
+    "sha256",
+    "status",
+    "revision",
+    "max-performance",
+    "unstable",
+] }
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+debug = "line-tables-only"
