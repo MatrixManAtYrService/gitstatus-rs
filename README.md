@@ -13,11 +13,12 @@ stdin/stdout protocol and takes the same flags as gitstatusd v1.5.5, so Powerlev
 upstream zsh and bash bindings drive it unchanged. You keep your prompt configuration and
 point it at a different executable.
 
-**How fast:** from a few thousand files up, roughly two to five times as fast as `git status` on a warm
+**How fast:** from a few thousand files up, roughly two to six times as fast as `git status` on a warm
 request. Against the original it depends on the platform: on macOS this port is faster, on
 Linux the original is one and a half to two times as fast. Details and caveats are under [Performance](#performance).
 
-**macOS** (Apple M3 Pro): this port is the fastest of the three.
+**macOS** (Apple M3 Pro): this port is the fastest of the three, for a reason explained
+[below](#why-the-two-platforms-look-so-different).
 
 ![Milliseconds per status request against repository size on macOS, for git status, the original gitstatusd and this port](bench/scaling.svg)
 
@@ -25,6 +26,44 @@ Linux the original is one and a half to two times as fast. Details and caveats a
 `git status`. Note the different scale.
 
 ![Milliseconds per status request against repository size on Linux, for git status, the original gitstatusd and this port](bench/scaling-linux.svg)
+
+## Why the two platforms look so different
+
+Almost all of a warm request is spent asking the kernel about every tracked file, on several
+threads at once. How much extra threads help is very different on the two systems. This is
+the time for one warm request in the 200,000-file repository with both daemons pinned to the
+same number of scan threads (`bench/threads.py`):
+
+| scan threads | macOS: original | macOS: this port | Linux: original | Linux: this port |
+|---:|---:|---:|---:|---:|
+| 1 | 262 | 242 | 334 | 519 |
+| 2 | 157 | 154 | 176 | 296 |
+| 4 | 100 | 91 | 97 | 156 |
+| 5 | 86 | 80 | – | – |
+| 8 | 167 | 115 | 70 | 83 |
+| 16 | 190 | 170 | 37 | 50 |
+| 32 | 194 | 176 | 23 | 46 |
+
+* **One thread:** the Mac is the faster machine per file, and the two daemons are close on it.
+  On Linux the original's leaner scan is already ahead.
+* **Linux keeps scaling.** Every doubling of threads helps the original up to all 32 hardware
+  threads. The port follows until about 16 and then flattens out.
+* **macOS peaks early.** Both daemons are fastest at 5 threads, which is the number of
+  performance cores in this M3 Pro, and get slower with every thread beyond that. At 16
+  threads the original takes twice as long as at 5.
+
+That last point explains the macOS chart. Powerlevel10k starts the daemon with twice as many
+threads as there are cores, 22 on this Mac. The original uses all of them and lands on the slow
+side of its curve at 186 ms. This port treats the requested number as an upper bound and uses
+one thread per performance core on Apple silicon, which gives 81 ms. With the original pinned
+to 5 threads the two are nearly level (86 ms and 80 ms), so most of the gap in the chart
+comes from the thread count, not from the scan itself.
+
+The charts show what you get with Powerlevel10k's defaults. The table shows what each daemon
+can do when the thread count is tuned for the machine. The two machines also differ in core
+count and filesystem, so the charts shouldn't be read as "Linux is faster than macOS".
+
+`GITSTATUS_RS_SCAN_THREADS` sets this port's scan threads exactly, for experiments like this.
 
 ## Relationship to the original
 
@@ -167,8 +206,9 @@ it). Without it only the second comparison runs.
   deleted files don't depend on where a capped scan happened to stop.
 * Repositories owned by another user are opened with gitoxide's reduced trust, which ignores
   the parts of their configuration that could run commands.
-* `--num-threads` is an upper bound. gitoxide picks the actual number and uses at most 3 on
-  macOS, where more threads don't make `lstat` faster.
+* `--num-threads` is an upper bound. On Apple silicon the scan uses one thread per performance
+  core, because more threads make it slower there; see
+  [Why the two platforms look so different](#why-the-two-platforms-look-so-different).
 
 Push remote detection deliberately follows the original's libgit2 fork rather than git's
 `@{push}`: there is a push remote only if `branch.<name>.pushRemote` or `remote.pushDefault` is
@@ -249,14 +289,14 @@ charts, and `bench/scaling.html` is an interactive version of the macOS one):
 
 | files   | `git status` | original | this port |
 |--------:|-------------:|---------:|----------:|
-|   1,000 |          6.6 |      1.2 |       1.2 |
-|  10,000 |         21.9 |      9.0 |       6.0 |
-| 100,000 |        189.2 |     91.2 |      61.6 |
-| 200,000 |        382.1 |    183.7 |     124.6 |
+|   1,000 |          6.8 |      1.3 |       1.1 |
+|  10,000 |         22.2 |      9.1 |       3.8 |
+| 100,000 |        195.8 |     90.5 |      39.9 |
+| 200,000 |        415.9 |    186.4 |      81.1 |
 
-The first request after the daemon starts takes 231 ms at 200,000 files, the same as the
-original (230 ms). A request right after files were created or deleted lists the worktree
-again, which costs about as much as a first request.
+The first request after the daemon starts takes 252 ms at 200,000 files, against 230 ms for
+the original. A request right after files were created or deleted lists the worktree again,
+which costs about as much as a first request.
 
 The same synthetic benchmark on Linux, which is the second chart at the top (Threadripper
 2950X, Debian 13, ext4 on NVMe; numbers in `bench/scaling-linux.json`):

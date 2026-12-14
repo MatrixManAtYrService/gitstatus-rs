@@ -1,0 +1,32 @@
+[
+ {
+  "threads": 1,
+  "orig": 333.9,
+  "rust": 518.7
+ },
+ {
+  "threads": 2,
+  "orig": 176.1,
+  "rust": 295.7
+ },
+ {
+  "threads": 4,
+  "orig": 96.8,
+  "rust": 155.9
+ },
+ {
+  "threads": 8,
+  "orig": 70.4,
+  "rust": 83.2
+ },
+ {
+  "threads": 16,
+  "orig": 37.3,
+  "rust": 50.4
+ },
+ {
+  "threads": 32,
+  "orig": 22.8,
+  "rust": 45.6
+ }
+]

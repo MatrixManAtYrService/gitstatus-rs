@@ -41,29 +41,29 @@
       <text x="602.0" y="368" text-anchor="middle">200K</text>
       <text x="323.0" y="388" text-anchor="middle">tracked files in the repository</text>
       <line class="cross" id="cross" y1="28" y2="350"/>
-      <g class="series"><path d="M46.8 344.7 L52.4 343.2 L71.9 332.4 L127.7 302.6 L323.0 197.7 L602.0 42.4" stroke="var(--series-git)"/>
-      <circle cx="46.8" cy="344.7" r="4" fill="var(--series-git)"/>
-      <circle cx="52.4" cy="343.2" r="4" fill="var(--series-git)"/>
-      <circle cx="71.9" cy="332.4" r="4" fill="var(--series-git)"/>
-      <circle cx="127.7" cy="302.6" r="4" fill="var(--series-git)"/>
-      <circle cx="323.0" cy="197.7" r="4" fill="var(--series-git)"/>
-      <circle cx="602.0" cy="42.4" r="4" fill="var(--series-git)"/>
-      </g><text x="614.0" y="46.4" class="end-label"><tspan class="v">382 ms</tspan><tspan dx="6">git status</tspan></text>
-      <g class="series"><path d="M46.8 349.0 L52.4 348.6 L71.9 345.2 L127.7 336.1 L323.0 300.4 L602.0 249.7" stroke="var(--series-rust)"/>
-      <circle cx="46.8" cy="349.0" r="4" fill="var(--series-rust)"/>
-      <circle cx="52.4" cy="348.6" r="4" fill="var(--series-rust)"/>
-      <circle cx="71.9" cy="345.2" r="4" fill="var(--series-rust)"/>
-      <circle cx="127.7" cy="336.1" r="4" fill="var(--series-rust)"/>
-      <circle cx="323.0" cy="300.4" r="4" fill="var(--series-rust)"/>
-      <circle cx="602.0" cy="249.7" r="4" fill="var(--series-rust)"/>
-      </g><text x="614.0" y="253.7" class="end-label"><tspan class="v">125 ms</tspan><tspan dx="6">Rust port</tspan></text>
-      <g class="series"><path d="M46.8 349.0 L52.4 347.8 L71.9 342.8 L127.7 328.5 L323.0 276.6 L602.0 202.1" stroke="var(--series-orig)"/>
+      <g class="series"><path d="M46.8 344.5 L52.4 343.4 L71.9 332.1 L127.7 302.3 L323.0 192.4 L602.0 15.2" stroke="var(--series-git)"/>
+      <circle cx="46.8" cy="344.5" r="4" fill="var(--series-git)"/>
+      <circle cx="52.4" cy="343.4" r="4" fill="var(--series-git)"/>
+      <circle cx="71.9" cy="332.1" r="4" fill="var(--series-git)"/>
+      <circle cx="127.7" cy="302.3" r="4" fill="var(--series-git)"/>
+      <circle cx="323.0" cy="192.4" r="4" fill="var(--series-git)"/>
+      <circle cx="602.0" cy="15.2" r="4" fill="var(--series-git)"/>
+      </g><text x="614.0" y="19.2" class="end-label"><tspan class="v">416 ms</tspan><tspan dx="6">git status</tspan></text>
+      <g class="series"><path d="M46.8 349.1 L52.4 348.9 L71.9 346.9 L127.7 340.3 L323.0 317.9 L602.0 284.7" stroke="var(--series-rust)"/>
+      <circle cx="46.8" cy="349.1" r="4" fill="var(--series-rust)"/>
+      <circle cx="52.4" cy="348.9" r="4" fill="var(--series-rust)"/>
+      <circle cx="71.9" cy="346.9" r="4" fill="var(--series-rust)"/>
+      <circle cx="127.7" cy="340.3" r="4" fill="var(--series-rust)"/>
+      <circle cx="323.0" cy="317.9" r="4" fill="var(--series-rust)"/>
+      <circle cx="602.0" cy="284.7" r="4" fill="var(--series-rust)"/>
+      </g><text x="614.0" y="288.7" class="end-label"><tspan class="v">81 ms</tspan><tspan dx="6">Rust port</tspan></text>
+      <g class="series"><path d="M46.8 349.0 L52.4 347.8 L71.9 342.7 L127.7 328.5 L323.0 277.1 L602.0 199.9" stroke="var(--series-orig)"/>
       <circle cx="46.8" cy="349.0" r="4" fill="var(--series-orig)"/>
       <circle cx="52.4" cy="347.8" r="4" fill="var(--series-orig)"/>
-      <circle cx="71.9" cy="342.8" r="4" fill="var(--series-orig)"/>
+      <circle cx="71.9" cy="342.7" r="4" fill="var(--series-orig)"/>
       <circle cx="127.7" cy="328.5" r="4" fill="var(--series-orig)"/>
-      <circle cx="323.0" cy="276.6" r="4" fill="var(--series-orig)"/>
-      <circle cx="602.0" cy="202.1" r="4" fill="var(--series-orig)"/>
-      </g><text x="614.0" y="206.1" class="end-label"><tspan class="v">184 ms</tspan><tspan dx="6">Original gitstatusd</tspan></text>
+      <circle cx="323.0" cy="277.1" r="4" fill="var(--series-orig)"/>
+      <circle cx="602.0" cy="199.9" r="4" fill="var(--series-orig)"/>
+      </g><text x="614.0" y="203.9" class="end-label"><tspan class="v">186 ms</tspan><tspan dx="6">Original gitstatusd</tspan></text>
   </g>
 </svg>

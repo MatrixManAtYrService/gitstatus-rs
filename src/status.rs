@@ -708,6 +708,49 @@ fn walk_untracked(repo: &gix::Repository, index: &gix::index::State, lim: &Limit
     Ok(count.untracked)
 }
 
+/// The number of threads at which checking tracked files is fastest, where that is known to be
+/// fewer than as many as possible.
+///
+/// On Apple silicon it is the number of performance cores: measured on an M3 Pro (5 performance
+/// and 6 efficiency cores), a scan of 200,000 files took 115 ms on 3 threads, 80 ms on 5 and
+/// 100 ms on 6, and got slower from there. The original behaves the same way.
+fn preferred_scan_threads() -> Option<usize> {
+    #[cfg(target_os = "macos")]
+    {
+        static CORES: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
+        *CORES.get_or_init(|| {
+            let mut cores: libc::c_int = 0;
+            let mut len = std::mem::size_of::<libc::c_int>();
+            let ok = unsafe {
+                libc::sysctlbyname(
+                    c"hw.perflevel0.physicalcpu".as_ptr(),
+                    (&raw mut cores).cast(),
+                    &mut len,
+                    std::ptr::null_mut(),
+                    0,
+                )
+            } == 0;
+            (ok && cores > 0).then_some(cores as usize)
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
+
+/// The value of `GITSTATUS_RS_SCAN_THREADS`, if it is a positive number.
+fn scan_threads_override() -> Option<usize> {
+    static OVERRIDE: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
+    *OVERRIDE.get_or_init(|| {
+        std::env::var("GITSTATUS_RS_SCAN_THREADS")
+            .ok()?
+            .parse()
+            .ok()
+            .filter(|n| *n > 0)
+    })
+}
+
 /// Compares tracked files with the index. Returns the number of unstaged changes and how many of
 /// them are deletions. Stops once `lim.max_num_unstaged` is reached.
 fn tracked_scan(
@@ -735,9 +778,14 @@ fn tracked_scan(
         .index_worktree_options_mut(|o| {
             o.dirwalk_options = None;
             o.sorting = None;
-            o.thread_limit = Some(match o.thread_limit {
-                Some(n) if n > 0 => n.min(num_threads),
-                _ => num_threads,
+            // --num-threads is an upper bound: the platform's sweet spot can be lower.
+            // GITSTATUS_RS_SCAN_THREADS sets the number exactly, for experiments.
+            o.thread_limit = Some(match (scan_threads_override(), o.thread_limit) {
+                (Some(exact), _) => exact,
+                (None, Some(n)) if n > 0 => preferred_scan_threads().unwrap_or(n).min(num_threads),
+                (None, _) => preferred_scan_threads()
+                    .unwrap_or(num_threads)
+                    .min(num_threads),
             });
         })
         .into_index_worktree_iter(Vec::new())?;
