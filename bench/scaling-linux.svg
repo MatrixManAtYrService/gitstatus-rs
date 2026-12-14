@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-12 -10 824 444" width="824" height="444"
+     font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" role="img"
+     aria-label="Milliseconds per status request against number of tracked files on Threadripper 2950X, Linux, for git status, the original gitstatusd and the Rust port.">
+  <style>
+    svg { --surface-1: #ffffff; --text-primary: #191919; --text-secondary: #666666; --grid: #e8e8e8;
+          --series-rust: #257de0; --series-orig: #f47230; --series-git: #00b894; }
+    @media (prefers-color-scheme: dark) {
+      svg { --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c; --grid: #303030;
+            --series-rust: #338ced; --series-orig: #e76624; --series-git: #00a888; }
+    }
+    text { fill: var(--text-secondary); font-size: 12px; }
+    .end-label { fill: var(--text-primary); font-size: 12.5px; }
+    .end-label .v { font-weight: 600; }
+    .note { font-size: 11.5px; }
+    .grid line { stroke: var(--grid); stroke-width: 1; }
+    .series path { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+    .series circle { stroke: var(--surface-1); stroke-width: 2; }
+    .cross { display: none; }
+  </style>
+  <rect x="-12" y="-10" width="100%" height="100%" fill="var(--surface-1)"/>
+  <rect x="8" y="9" width="14" height="3" rx="1.5" fill="var(--series-git)"/><text x="30" y="15" class="end-label">git status</text><rect x="104" y="9" width="14" height="3" rx="1.5" fill="var(--series-rust)"/><text x="126" y="15" class="end-label">Rust port (gitoxide)</text><rect x="272" y="9" width="14" height="3" rx="1.5" fill="var(--series-orig)"/><text x="294" y="15" class="end-label">Original gitstatusd (C++, libgit2 fork)</text>
+  <text x="8" y="418" class="note">Threadripper 2950X, Linux</text>
+  <g transform="translate(0 30)">
+      <g class="grid">
+      <line x1="44" x2="602" y1="350.0" y2="350.0"/>
+      <line x1="44" x2="602" y1="285.6" y2="285.6"/>
+      <line x1="44" x2="602" y1="221.2" y2="221.2"/>
+      <line x1="44" x2="602" y1="156.8" y2="156.8"/>
+      <line x1="44" x2="602" y1="92.4" y2="92.4"/>
+      <line x1="44" x2="602" y1="28.0" y2="28.0"/>
+      </g>
+      <text x="36" y="354.0" text-anchor="end">0</text>
+      <text x="36" y="289.6" text-anchor="end">50</text>
+      <text x="36" y="225.2" text-anchor="end">100</text>
+      <text x="36" y="160.8" text-anchor="end">150</text>
+      <text x="36" y="96.4" text-anchor="end">200</text>
+      <text x="36" y="32.0" text-anchor="end">250</text>
+      <text x="8" y="12" class="note">ms per request</text>
+      <text x="44.0" y="368" text-anchor="middle">0</text>
+      <text x="183.5" y="368" text-anchor="middle">50K</text>
+      <text x="323.0" y="368" text-anchor="middle">100K</text>
+      <text x="462.5" y="368" text-anchor="middle">150K</text>
+      <text x="602.0" y="368" text-anchor="middle">200K</text>
+      <text x="323.0" y="388" text-anchor="middle">tracked files in the repository</text>
+      <line class="cross" id="cross" y1="28" y2="350"/>
+      <g class="series"><path d="M46.8 343.7 L52.4 340.3 L71.9 329.3 L127.7 299.1 L323.0 175.5 L602.0 45.0" stroke="var(--series-git)"/>
+      <circle cx="46.8" cy="343.7" r="4" fill="var(--series-git)"/>
+      <circle cx="52.4" cy="340.3" r="4" fill="var(--series-git)"/>
+      <circle cx="71.9" cy="329.3" r="4" fill="var(--series-git)"/>
+      <circle cx="127.7" cy="299.1" r="4" fill="var(--series-git)"/>
+      <circle cx="323.0" cy="175.5" r="4" fill="var(--series-git)"/>
+      <circle cx="602.0" cy="45.0" r="4" fill="var(--series-git)"/>
+      </g><text x="614.0" y="49.0" class="end-label"><tspan class="v">237 ms</tspan><tspan dx="6">git status</tspan></text>
+      <g class="series"><path d="M46.8 345.7 L52.4 345.5 L71.9 343.2 L127.7 334.8 L323.0 314.5 L602.0 294.5" stroke="var(--series-rust)"/>
+      <circle cx="46.8" cy="345.7" r="4" fill="var(--series-rust)"/>
+      <circle cx="52.4" cy="345.5" r="4" fill="var(--series-rust)"/>
+      <circle cx="71.9" cy="343.2" r="4" fill="var(--series-rust)"/>
+      <circle cx="127.7" cy="334.8" r="4" fill="var(--series-rust)"/>
+      <circle cx="323.0" cy="314.5" r="4" fill="var(--series-rust)"/>
+      <circle cx="602.0" cy="294.5" r="4" fill="var(--series-rust)"/>
+      </g><text x="614.0" y="298.5" class="end-label"><tspan class="v">43 ms</tspan><tspan dx="6">Rust port</tspan></text>
+      <g class="series"><path d="M46.8 347.4 L52.4 346.8 L71.9 346.3 L127.7 342.7 L323.0 330.7 L602.0 312.9" stroke="var(--series-orig)"/>
+      <circle cx="46.8" cy="347.4" r="4" fill="var(--series-orig)"/>
+      <circle cx="52.4" cy="346.8" r="4" fill="var(--series-orig)"/>
+      <circle cx="71.9" cy="346.3" r="4" fill="var(--series-orig)"/>
+      <circle cx="127.7" cy="342.7" r="4" fill="var(--series-orig)"/>
+      <circle cx="323.0" cy="330.7" r="4" fill="var(--series-orig)"/>
+      <circle cx="602.0" cy="312.9" r="4" fill="var(--series-orig)"/>
+      </g><text x="614.0" y="316.9" class="end-label"><tspan class="v">29 ms</tspan><tspan dx="6">Original gitstatusd</tspan></text>
+  </g>
+</svg>

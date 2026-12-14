@@ -86,7 +86,16 @@ fn open_options() -> gix::open::Options {
     // written in the same second as the index, which is all of them after a clone or checkout,
     // has to be read and hashed on every request until something rewrites the index. The
     // original gitstatusd does the same through libgit2.
-    gix::open::Options::default().config_overrides(["gitoxide.core.useNsec=true"])
+    //
+    // The index is read again whenever it changes, which is after every `git add`, commit or
+    // checkout. Don't verify its checksum, which means hashing the whole file, and decode it on
+    // several threads when it was written in a way that allows it. The original gitstatusd skips
+    // the checksum as well.
+    gix::open::Options::default().config_overrides([
+        "gitoxide.core.useNsec=true",
+        "index.skipHash=true",
+        "index.threads=true",
+    ])
 }
 
 impl RepoCache {
