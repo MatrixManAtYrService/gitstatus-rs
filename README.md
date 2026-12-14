@@ -36,7 +36,7 @@ Powerlevel10k.
 ## Status
 
 New, and so far used by very few people. What backs it up is a test suite that compares it
-with the original field by field across 30 repository scenarios ([Tests](#tests)); the places
+with the original field by field across 32 repository scenarios ([Tests](#tests)); the places
 where it knowingly differs are listed under
 [Differences from the original](#differences-from-the-original).
 
@@ -126,7 +126,7 @@ nix develop          # Rust toolchain, git, zsh, hyperfine and the original gits
 nix develop -c cargo test
 ```
 
-`tests/compare.rs` builds repositories with plain `git` in 30 scenarios (dirty trees, conflicts,
+`tests/compare.rs` builds repositories with plain `git` in 32 scenarios (dirty trees, conflicts,
 rebases and other in-progress operations, upstreams and push remotes, tags, stashes, submodules,
 linked worktrees, config switches, limits, cache invalidation, ...) and queries them through a long-lived daemon with
 changes between queries. Each scenario is checked two ways:
@@ -152,6 +152,8 @@ it). Without it only the second comparison runs.
 * A global ignore file (`core.excludesFile`, `~/.config/git/ignore`) created or edited while the
   daemon runs takes effect on the next request. The original only notices one that existed when
   it opened the repository.
+* A submodule whose HEAD moved doesn't count as unstaged if it is configured with
+  `ignore = all`, or if `diff.ignoreSubmodules` is `all`, as in `git status`.
 * Loose tags in subdirectories (`refs/tags/foo/bar`) are found. The original only sees them once
   they are packed.
 * The HEAD-vs-index comparison always runs to completion, so the counts of staged new and staged
@@ -168,6 +170,27 @@ set, and `push.default` isn't consulted.
 When the scan stops early because the configured limits were reached, the number of unstaged
 deleted files depends on the order in which threads report changes. That is true of both
 implementations.
+
+## Open issues in the original
+
+The daemon-related issues open on [romkatv/gitstatus](https://github.com/romkatv/gitstatus/issues)
+as of December 2026, and where this port stands on each. "Fixed" entries are covered by tests.
+
+| Issue | What | Here |
+|---|---|---|
+| [#411](https://github.com/romkatv/gitstatus/issues/411) | SHA-256 repositories aren't recognised | Fixed |
+| [#254](https://github.com/romkatv/gitstatus/issues/254) | Tags with slashes are ignored | Fixed |
+| [#467](https://github.com/romkatv/gitstatus/pull/467) | No tag shown in linked worktrees | Fixed |
+| [#438](https://github.com/romkatv/gitstatus/issues/438) | A negative fetch refspec hides the upstream | Fixed |
+| [#419](https://github.com/romkatv/gitstatus/pull/419) | A split index makes the repository invisible | Fixed |
+| [#356](https://github.com/romkatv/gitstatus/issues/356) | Submodules with `ignore = all` count as unstaged | Fixed, also for `diff.ignoreSubmodules = all` |
+| [#455](https://github.com/romkatv/gitstatus/issues/455) | Repositories using reftable aren't recognised | Not fixed: gitoxide can't read reftable yet |
+| [#474](https://github.com/romkatv/gitstatus/issues/474) | Unstaged files reported in a clean repository | Not reproduced. A file only counts as unstaged here after its content was compared, so it is unlikely |
+| [#486](https://github.com/romkatv/gitstatus/issues/486) | Untracked overcount with nested `.gitignore` files | Not reproduced in either daemon with the reported steps |
+| [#489](https://github.com/romkatv/gitstatus/issues/489) | `extensions.worktreeConfig` makes the repository invisible | Works here; not reproduced in the original 1.5.5 from nixpkgs either |
+| [#299](https://github.com/romkatv/gitstatus/issues/299) | `core.excludesFile` is ignored | Works here, and in the original 1.5.5 from nixpkgs |
+
+Issues about installing or downloading the original's prebuilt binaries don't apply.
 
 ## How it stays fast
 

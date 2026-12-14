@@ -1002,6 +1002,100 @@ fn submodules() {
     );
 }
 
+/// A known difference (gitstatus issue #356): `git status` doesn't show a submodule whose HEAD
+/// moved if it has `ignore = all`, or if `diff.ignoreSubmodules` is `all`. Neither do we. The
+/// original counts it as unstaged.
+#[test]
+fn submodule_ignore_all() {
+    let steps = &[
+        Sh("init lib; cd lib; commit -m lib1; commit -m lib2"),
+        Sh(BASE),
+        Sh(
+            "cd repo; git -c protocol.file.allow=always submodule -q add ../lib lib; git -c protocol.file.allow=always submodule -q add ../lib other; commit -m 'add submodules'",
+        ),
+        Sh("cd repo/lib; git checkout -q HEAD~1; cd ../other; git checkout -q HEAD~1"),
+        Query("repo"),
+        Sh("cd repo; git config submodule.lib.ignore all"),
+        Query("repo"),
+        Sh("cd repo; git config -f .gitmodules submodule.other.ignore all"),
+        Query("repo"),
+        Sh(
+            "cd repo; git config --unset submodule.lib.ignore; git config diff.ignoreSubmodules all",
+        ),
+        Query("repo"),
+    ];
+    check_skipping("submodule_ignore_all", UNLIMITED, steps, &["num_unstaged"]);
+    let ours = run(
+        "submodule_ignore_all",
+        Path::new(OURS),
+        "ours-only",
+        "sha256",
+        UNLIMITED,
+        steps,
+    );
+    let unstaged: Vec<&str> = ours.iter().map(|r| r[11].as_str()).collect();
+    // Both submodules; then only `other`; then only .gitmodules itself, twice.
+    assert_eq!(unstaged, ["2", "1", "1", "1"]);
+}
+
+/// Bugs reported against the original that don't exist here. Checked on their own because the
+/// original, by definition, answers differently.
+#[test]
+fn upstream_issues_fixed() {
+    let steps = &[
+        // #254: tags with slashes that aren't packed.
+        Sh("init slashes; cd slashes; commit -m a; git tag foo/bar"),
+        Query("slashes"),
+        // #467: the tag of a commit checked out in a linked worktree.
+        Sh(
+            "init tagged; cd tagged; commit -m a; git tag v1; commit -m b; git worktree add -q ../tagged-wt v1",
+        ),
+        Query("tagged-wt"),
+        // #438: a negative fetch refspec used to hide the upstream.
+        Sh(CLONE),
+        Sh("cd repo; commit -m local; git config --add remote.origin.fetch '^refs/heads/*-deploy'"),
+        Query("repo"),
+        // #419: a split index used to make the repository invisible.
+        Sh(
+            "init split; cd split; echo f > f; git add f; commit -m a; git config core.splitIndex true; git update-index --split-index; echo g > g; git add g; echo more >> f",
+        ),
+        Query("split"),
+    ];
+    for format in ["sha1", "sha256"] {
+        let resp = run(
+            "upstream_issues_fixed",
+            Path::new(OURS),
+            format,
+            format,
+            UNLIMITED,
+            steps,
+        );
+        let field = |q: usize, name: &str| {
+            resp[q][FIELD_NAMES.iter().position(|f| *f == name).unwrap()].as_str()
+        };
+        assert_eq!(field(0, "tag"), "foo/bar", "{format}");
+        assert_eq!(field(1, "tag"), "v1", "{format}");
+        assert_eq!(
+            (
+                field(2, "remote_name"),
+                field(2, "remote_branch"),
+                field(2, "commits_ahead")
+            ),
+            ("origin", "main", "1"),
+            "{format}"
+        );
+        assert_eq!(
+            (
+                field(3, "is_repo"),
+                field(3, "num_staged"),
+                field(3, "num_unstaged")
+            ),
+            ("1", "1", "1"),
+            "{format}"
+        );
+    }
+}
+
 #[test]
 fn linked_worktree() {
     check(
