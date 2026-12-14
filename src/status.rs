@@ -568,52 +568,40 @@ fn index_stats(
 
     phases.done("staged scan");
 
-    let mut dirty = DirtyCounts::default();
+    // The tracked and the untracked side don't depend on each other, so they run side by side:
+    // comparing tracked files with the index here, everything about untracked files on another
+    // thread.
+    let mut unstaged = 0usize;
+    let mut unstaged_deleted = 0usize;
+    let mut untracked = 0usize;
     if index_size <= lim.dirty_max_index_size
         && (lim.max_num_unstaged > 0 || lim.max_num_untracked > 0)
     {
         // Taken before anything is looked at, as the untracked cache requires.
         let now = std::time::SystemTime::now();
-        let use_cache = lim.max_num_untracked > 0
-            && repo.config_snapshot().boolean("core.untrackedCache") != Some(false);
-        let plan = if lim.max_num_untracked == 0 {
-            Plan::Reuse(0)
-        } else if use_cache {
-            untracked_cache.plan(repo, workdir, &index, lim.recurse_untracked_dirs, now)
-        } else {
-            Plan::Walk { refresh: false }
-        };
-        dirty = match plan {
-            Plan::Reuse(untracked) => {
-                let mut counts = dirty_scan(opts, &lim, repo, &index, false, untracked)?;
-                counts.untracked = untracked;
-                counts
-            }
-            Plan::Walk { refresh } => {
-                let counts = if refresh {
-                    // Listing the directories for the cache overlaps with the scan.
-                    let cache_repo = repo.clone();
-                    let cache = &mut *untracked_cache;
-                    let cache_index = &index;
-                    std::thread::scope(|scope| {
-                        scope.spawn(move || cache.refresh(&cache_repo, workdir, cache_index, now));
-                        dirty_scan(opts, &lim, repo, &index, true, 0)
-                    })?
-                } else {
-                    dirty_scan(opts, &lim, repo, &index, true, 0)?
-                };
-                if use_cache {
-                    untracked_cache.store(&index, lim.recurse_untracked_dirs, counts.untracked);
-                }
-                counts
-            }
-        };
+        let (tracked, untracked_count) = std::thread::scope(|scope| {
+            let untracked_job = (lim.max_num_untracked > 0).then(|| {
+                let repo = repo.clone();
+                let (lim, index) = (&lim, &index);
+                let cache = &mut *untracked_cache;
+                scope.spawn(move || count_untracked(&repo, cache, workdir, index, lim, now))
+            });
+            let tracked = if lim.max_num_unstaged > 0 {
+                tracked_scan(opts, &lim, repo, &index)
+            } else {
+                Ok((0, 0))
+            };
+            let untracked = match untracked_job {
+                Some(job) => job
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+                None => Ok(0),
+            };
+            (tracked, untracked)
+        });
+        (unstaged, unstaged_deleted) = tracked?;
+        untracked = untracked_count?;
     }
-    let DirtyCounts {
-        unstaged,
-        unstaged_deleted,
-        untracked,
-    } = dirty;
 
     phases.done("dirty scan");
 
@@ -633,48 +621,105 @@ fn index_stats(
     })
 }
 
-#[derive(Default, Clone, Copy)]
-struct DirtyCounts {
-    unstaged: usize,
-    unstaged_deleted: usize,
-    untracked: usize,
+/// The number of untracked files, from the cache if nothing changed and by listing the worktree
+/// otherwise. Listing stops once `lim.max_num_untracked` is reached.
+fn count_untracked(
+    repo: &gix::Repository,
+    cache: &mut UntrackedCache,
+    workdir: &Path,
+    index: &gix::worktree::Index,
+    lim: &Limits,
+    now: std::time::SystemTime,
+) -> Res<usize> {
+    let use_cache = repo.config_snapshot().boolean("core.untrackedCache") != Some(false);
+    let plan = if use_cache {
+        cache.plan(repo, workdir, index, lim.recurse_untracked_dirs, now)
+    } else {
+        Plan::Walk { refresh: false }
+    };
+    let refresh = match plan {
+        Plan::Reuse(untracked) => return Ok(untracked),
+        Plan::Walk { refresh } => refresh,
+    };
+    let untracked = if refresh {
+        // Listing the directories for the cache overlaps with looking for untracked files.
+        let cache_repo = repo.clone();
+        let cache = &mut *cache;
+        std::thread::scope(|scope| {
+            scope.spawn(move || cache.refresh(&cache_repo, workdir, index, now));
+            walk_untracked(repo, index, lim)
+        })?
+    } else {
+        walk_untracked(repo, index, lim)?
+    };
+    if use_cache {
+        cache.store(index, lim.recurse_untracked_dirs, untracked);
+    }
+    Ok(untracked)
 }
 
-/// Compares the index with the worktree. Lists the worktree to find untracked files only if
-/// `walk` is set; otherwise `known_untracked` is how many there are. Stops as soon as the limits
-/// on both unstaged and untracked files are reached.
-fn dirty_scan(
+/// Lists the worktree and counts what `git status` would show as untracked.
+fn walk_untracked(repo: &gix::Repository, index: &gix::index::State, lim: &Limits) -> Res<usize> {
+    use gix::dir::walk::EmissionMode;
+    use std::ops::ControlFlow;
+
+    struct Count {
+        untracked: usize,
+        max: usize,
+    }
+    impl gix::dir::walk::Delegate for Count {
+        fn emit(
+            &mut self,
+            entry: gix::dir::EntryRef<'_>,
+            _collapsed_directory_status: Option<gix::dir::entry::Status>,
+        ) -> gix::dir::walk::Action {
+            // Sockets and the like can't be tracked, so they aren't untracked either.
+            if matches!(entry.status, gix::dir::entry::Status::Untracked)
+                && entry.disk_kind != Some(gix::dir::entry::Kind::Untrackable)
+            {
+                if self.untracked == 0 {
+                    log!(Info, "Found untracked file: {:?}", entry.rela_path);
+                }
+                self.untracked += 1;
+            }
+            if self.untracked >= self.max {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        }
+    }
+
+    // Set explicitly because the defaults depend on status.showUntrackedFiles, which the caller
+    // has dealt with.
+    let options = repo
+        .dirwalk_options()?
+        .emit_untracked(if lim.recurse_untracked_dirs {
+            EmissionMode::Matching
+        } else {
+            EmissionMode::CollapseDirectory
+        });
+    let mut count = Count {
+        untracked: 0,
+        max: lim.max_num_untracked,
+    };
+    let never = std::sync::atomic::AtomicBool::new(false);
+    repo.dirwalk(index, None::<&BStr>, &never, options, &mut count)?;
+    Ok(count.untracked)
+}
+
+/// Compares tracked files with the index. Returns the number of unstaged changes and how many of
+/// them are deletions. Stops once `lim.max_num_unstaged` is reached.
+fn tracked_scan(
     opts: &Options,
     lim: &Limits,
     repo: &gix::Repository,
     index: &gix::worktree::Index,
-    walk: bool,
-    known_untracked: usize,
-) -> Res<DirtyCounts> {
-    use gix::dir::walk::EmissionMode;
+) -> Res<(usize, usize)> {
     use gix::status::Submodule;
 
-    let mut counts = DirtyCounts {
-        untracked: known_untracked,
-        ..Default::default()
-    };
-    if lim.max_num_unstaged == 0 && !walk {
-        return Ok(counts);
-    }
-    // Set explicitly because the defaults depend on status.showUntrackedFiles, which the caller
-    // has dealt with.
-    let dirwalk_options = if walk {
-        Some(
-            repo.dirwalk_options()?
-                .emit_untracked(if lim.recurse_untracked_dirs {
-                    EmissionMode::Matching
-                } else {
-                    EmissionMode::CollapseDirectory
-                }),
-        )
-    } else {
-        None
-    };
+    let mut unstaged = 0usize;
+    let mut unstaged_deleted = 0usize;
     let num_threads = opts.num_threads;
     let iter = repo
         .status(gix::progress::Discard)?
@@ -688,7 +733,7 @@ fn dirty_scan(
             check_dirty: true,
         })
         .index_worktree_options_mut(|o| {
-            o.dirwalk_options = dirwalk_options;
+            o.dirwalk_options = None;
             o.sorting = None;
             o.thread_limit = Some(match o.thread_limit {
                 Some(n) if n > 0 => n.min(num_threads),
@@ -714,31 +759,24 @@ fn dirty_scan(
                         continue;
                     }
                     if matches!(change, Change::Removed) {
-                        counts.unstaged_deleted += 1;
+                        unstaged_deleted += 1;
                     }
-                    if counts.unstaged == 0 {
+                    if unstaged == 0 {
                         log!(Info, "Found unstaged file: {rela_path:?}");
                     }
-                    counts.unstaged += 1;
+                    unstaged += 1;
                 }
-                EntryStatus::IntentToAdd => counts.unstaged += 1,
+                EntryStatus::IntentToAdd => unstaged += 1,
             },
-            Item::DirectoryContents { entry, .. } => {
-                if matches!(entry.status, gix::dir::entry::Status::Untracked) {
-                    if counts.untracked == 0 {
-                        log!(Info, "Found untracked file: {:?}", entry.rela_path);
-                    }
-                    counts.untracked += 1;
-                }
-            }
-            Item::Rewrite { .. } => counts.unstaged += 1,
+            // There is no directory walk and no rename tracking in this scan.
+            Item::DirectoryContents { .. } | Item::Rewrite { .. } => {}
         }
         // Dropping the iterator stops the scan.
-        if counts.unstaged >= lim.max_num_unstaged && counts.untracked >= lim.max_num_untracked {
+        if unstaged >= lim.max_num_unstaged {
             break;
         }
     }
-    Ok(counts)
+    Ok((unstaged, unstaged_deleted))
 }
 
 /// The submodules whose changes `git status` doesn't show.

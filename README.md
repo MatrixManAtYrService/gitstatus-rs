@@ -13,11 +13,18 @@ stdin/stdout protocol and takes the same flags as gitstatusd v1.5.5, so Powerlev
 upstream zsh and bash bindings drive it unchanged. You keep your prompt configuration and
 point it at a different executable.
 
-**How fast:** on a warm request it is faster than the original from a few thousand files up,
-and about three times as fast as `git status`. Details and caveats are under
-[Performance](#performance).
+**How fast:** from a few thousand files up, roughly two to five times as fast as `git status` on a warm
+request. Against the original it depends on the platform: on macOS this port is faster, on
+Linux the original is one and a half to two times as fast. Details and caveats are under [Performance](#performance).
 
-![Milliseconds per status request against repository size, for git status, the original gitstatusd and this port](bench/scaling.svg)
+**macOS** (Apple M3 Pro): this port is the fastest of the three.
+
+![Milliseconds per status request against repository size on macOS, for git status, the original gitstatusd and this port](bench/scaling.svg)
+
+**Linux** (x86_64, Threadripper 2950X): the original is ahead, and both are far ahead of
+`git status`. Note the different scale.
+
+![Milliseconds per status request against repository size on Linux, for git status, the original gitstatusd and this port](bench/scaling-linux.svg)
 
 ## Relationship to the original
 
@@ -40,8 +47,8 @@ with the original field by field across 32 repository scenarios ([Tests](#tests)
 where it knowingly differs are listed under
 [Differences from the original](#differences-from-the-original).
 
-* Developed and measured on macOS (Apple silicon). It should build and work on Linux, but
-  nobody has tried yet.
+* Developed on macOS (Apple silicon). On Linux (Debian 13, x86_64) it builds with nix and
+  passes the full test suite against the original; nobody has used it there day to day yet.
 * Most of the code was written by an AI assistant (Claude) working under human direction, and
   reviewed mainly through that test suite.
 * If the prompt ever looks wrong, unset `GITSTATUS_DAEMON` to go back to the original, and
@@ -194,7 +201,8 @@ Issues about installing or downloading the original's prebuilt binaries don't ap
 
 ## How it stays fast
 
-A request has three potentially expensive parts. Each is skipped when its inputs haven't changed.
+A request has a few potentially expensive parts. Where possible each is skipped when its inputs
+haven't changed. Tracked and untracked files are handled on separate threads at the same time.
 
 * **Staged changes** (`src/staged.rs`). The index stores the tree hash of every directory. Where
   that hash equals HEAD's tree, the directory is skipped unread, so a clean index costs one hash
@@ -207,6 +215,8 @@ A request has three potentially expensive parts. Each is skipped when its inputs
   seconds isn't trusted, so for that long after a file is created, deleted or renamed every
   request lists the worktree. This relies on the filesystem updating directory mtimes; set
   `core.untrackedCache=false` in a repository where it doesn't.
+* **Reading the index** happens again whenever it changes. Its checksum isn't verified, which
+  would mean hashing the whole file, and it is decoded on several threads where possible.
 * **Unstaged changes** are left to gitoxide: one `lstat` per tracked file on a few threads.
   Timestamps are compared with nanosecond precision so that files written in the same second
   as the index don't have to be re-hashed on every request.
@@ -216,10 +226,10 @@ Debug builds check the staged scan against gitoxide's full tree/index diff on ev
 
 ## Performance
 
-Milliseconds per request on an M3 Pro Mac, flags as Powerlevel10k passes them
+Milliseconds per request, flags as Powerlevel10k passes them
 (`-s -1 -u -1 -d -1 -c -1 -m -1 -t 22`), median of repeated requests to a warm daemon.
 
-Real repositories:
+Real repositories, on an M3 Pro Mac (macOS, APFS):
 
 | repository | files  | original | this port |
 |------------|-------:|---------:|----------:|
@@ -233,22 +243,43 @@ request. gitoxide re-hashes a file whenever its timestamps differ from the index
 result could be remembered per file until its timestamps change again. That is the main known
 opportunity left.
 
-A synthetic clean repository grown from 1,000 to 200,000 files, which is the chart at the top
-(`bench/scale.py` produces the numbers, `bench/render_chart.py` the chart, and
-`bench/scaling.html` is an interactive version of it):
+The same Mac, with a synthetic clean repository grown from 1,000 to 200,000 files, which is the
+first chart at the top (`bench/scale.py` produces the numbers, `bench/render_chart.py` the
+charts, and `bench/scaling.html` is an interactive version of the macOS one):
 
 | files   | `git status` | original | this port |
 |--------:|-------------:|---------:|----------:|
-|   1,000 |          6.3 |      1.1 |       1.2 |
-|  10,000 |         21.9 |      8.9 |       6.4 |
-| 100,000 |        189.0 |     89.2 |      62.0 |
-| 200,000 |        382.4 |    184.1 |     129.8 |
+|   1,000 |          6.6 |      1.2 |       1.2 |
+|  10,000 |         21.9 |      9.0 |       6.0 |
+| 100,000 |        189.2 |     91.2 |      61.6 |
+| 200,000 |        382.1 |    183.7 |     124.6 |
 
-The first request after the daemon starts takes 243 ms at 200,000 files, against 226 ms for the
-original. A request right after files were created or deleted lists the worktree again, which
-took about 220 ms at that size before the untracked cache existed.
+The first request after the daemon starts takes 231 ms at 200,000 files, the same as the
+original (230 ms). A request right after files were created or deleted lists the worktree
+again, which costs about as much as a first request.
 
-Not measured: Linux, cold disk caches, and repositories above 200,000 files.
+The same synthetic benchmark on Linux, which is the second chart at the top (Threadripper
+2950X, Debian 13, ext4 on NVMe; numbers in `bench/scaling-linux.json`):
+
+| files   | `git status` | original | this port |
+|--------:|-------------:|---------:|----------:|
+|   1,000 |          4.9 |      2.0 |       3.3 |
+|  10,000 |         16.1 |      2.9 |       5.3 |
+| 100,000 |        135.5 |     15.0 |      27.6 |
+| 200,000 |        236.8 |     28.8 |      43.1 |
+
+Here the original is about one and a half times as fast at 200,000 files and about twice as
+fast at 10,000 to 30,000. Its hand-written scan spreads cheap `fstatat` calls, relative to an
+open directory, over many threads, which Linux rewards far more than macOS does. A profile of
+this port shows nearly all of a warm request inside gitoxide's check of tracked files, most of
+it the kernel resolving a full path for every `lstat`.
+
+The first request takes 249 ms against the original's 162 ms, and so does any request
+right after files were created or deleted. Almost all of that is gitoxide's directory walk,
+which runs on one thread. Splitting that walk across threads is the main opportunity left on
+Linux.
+
+Not measured: cold disk caches, and repositories above 200,000 files.
 
 ## License
 
