@@ -697,6 +697,8 @@ fn dirty_scan(
         })
         .into_index_worktree_iter(Vec::new())?;
 
+    // Looked up only if a submodule turns out to be modified.
+    let mut ignored_submodules: Option<IgnoredSubmodules> = None;
     for item in iter {
         match item? {
             Item::Modification {
@@ -704,6 +706,13 @@ fn dirty_scan(
             } => match status {
                 EntryStatus::Conflict { .. } | EntryStatus::NeedsUpdate(_) => continue,
                 EntryStatus::Change(change) => {
+                    if matches!(change, Change::SubmoduleModification(_))
+                        && ignored_submodules
+                            .get_or_insert_with(|| ignored_submodules_of(repo))
+                            .matches(rela_path.as_ref())
+                    {
+                        continue;
+                    }
                     if matches!(change, Change::Removed) {
                         counts.unstaged_deleted += 1;
                     }
@@ -730,6 +739,45 @@ fn dirty_scan(
         }
     }
     Ok(counts)
+}
+
+/// The submodules whose changes `git status` doesn't show.
+enum IgnoredSubmodules {
+    /// `diff.ignoreSubmodules = all`
+    All,
+    /// Those with `ignore = all` in .gitmodules or `submodule.<name>.ignore = all` in the
+    /// configuration, by path.
+    Paths(Vec<BString>),
+}
+
+impl IgnoredSubmodules {
+    fn matches(&self, path: &BStr) -> bool {
+        match self {
+            IgnoredSubmodules::All => true,
+            IgnoredSubmodules::Paths(paths) => paths.iter().any(|p| p == path),
+        }
+    }
+}
+
+fn ignored_submodules_of(repo: &gix::Repository) -> IgnoredSubmodules {
+    use gix::submodule::config::Ignore;
+    let ignore_all = repo
+        .config_snapshot()
+        .string("diff.ignoreSubmodules")
+        .is_some_and(|value| value.as_slice() == b"all");
+    if ignore_all {
+        return IgnoredSubmodules::All;
+    }
+    let paths = repo
+        .submodules()
+        .ok()
+        .flatten()
+        .into_iter()
+        .flatten()
+        .filter(|submodule| matches!(submodule.ignore(), Ok(Some(Ignore::All))))
+        .filter_map(|submodule| submodule.path().ok())
+        .collect();
+    IgnoredSubmodules::Paths(paths)
 }
 
 /// Compares the tree `tree_id` with `index` using gitoxide, which reads the whole tree. Used for
